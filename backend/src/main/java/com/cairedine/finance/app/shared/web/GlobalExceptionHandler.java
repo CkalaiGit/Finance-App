@@ -90,6 +90,46 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problemDetail(HttpStatus.BAD_REQUEST, ex.getMessage(), "WATCHLIST_ERROR");
     }
 
+    /**
+     * InvalidQueryParameterException → 400 Bad Request
+     */
+    @ExceptionHandler(InvalidQueryParameterException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ProblemDetail handleInvalidQueryParameter(InvalidQueryParameterException ex) {
+        log.debug("INVALID_QUERY_PARAMETER: {}", ex.getMessage());
+        return problemDetail(HttpStatus.BAD_REQUEST, ex.getMessage(), "INVALID_QUERY_PARAMETER");
+    }
+
+    /**
+     * DataNotCollectedException → 409 Conflict
+     */
+    @ExceptionHandler(DataNotCollectedException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ProblemDetail handleDataNotCollected(DataNotCollectedException ex) {
+        log.debug("DATA_NOT_COLLECTED: {}", ex.getMessage());
+        return problemDetail(HttpStatus.CONFLICT, ex.getMessage(), "DATA_NOT_COLLECTED");
+    }
+
+    /**
+     * InsufficientHistoryException → 422 Unprocessable Content
+     */
+    @ExceptionHandler(InsufficientHistoryException.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+    public ProblemDetail handleInsufficientHistory(InsufficientHistoryException ex) {
+        log.debug("INSUFFICIENT_HISTORY: {}", ex.getMessage());
+        return problemDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage(), "INSUFFICIENT_HISTORY");
+    }
+
+    /**
+     * ZeroStandardDeviationException → 422 Unprocessable Content
+     */
+    @ExceptionHandler(ZeroStandardDeviationException.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+    public ProblemDetail handleZeroStandardDeviation(ZeroStandardDeviationException ex) {
+        log.debug("ZERO_STANDARD_DEVIATION: {}", ex.getMessage());
+        return problemDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage(), "ZERO_STANDARD_DEVIATION");
+    }
+
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex,
