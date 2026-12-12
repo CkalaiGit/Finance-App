@@ -1,0 +1,10 @@
+{
+  "month": "2026-04",
+  "zScore": -0.67,
+  "status": "NEUTRE",
+  "statusLabel": "Neutre",
+  "dcaPaused": false,
+  "threshold": 0.65,
+  "mode": "real",
+  "cpiEstimated": false
+}

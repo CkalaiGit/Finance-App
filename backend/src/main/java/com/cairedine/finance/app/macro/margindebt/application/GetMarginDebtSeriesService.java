@@ -9,10 +9,12 @@ import com.cairedine.finance.app.macro.margindebt.domain.port.out.IMarginDebtDat
 import com.cairedine.finance.app.macro.margindebt.domain.service.MarginDebtCalculator;
 import com.cairedine.finance.app.shared.exceptions.DataNotCollectedException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
 
 /**
  * Calcule la série à chaque consultation : quelques centaines de points, sans cache à invalider.
  */
+@Service
 @RequiredArgsConstructor
 class GetMarginDebtSeriesService implements IGetMarginDebtSeriesUseCase {
 

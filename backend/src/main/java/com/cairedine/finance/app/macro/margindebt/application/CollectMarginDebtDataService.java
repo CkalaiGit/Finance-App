@@ -15,6 +15,7 @@ import com.cairedine.finance.app.macro.margindebt.domain.service.MarginDebtCalcu
 import com.cairedine.finance.app.shared.exceptions.ExternalSourceException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -33,6 +34,7 @@ import java.util.function.Supplier;
 /**
  * Collecte les quatre séries en parallèle. Une source en échec garde ses données précédentes.
  */
+@Service
 @RequiredArgsConstructor
 @Slf4j
 class CollectMarginDebtDataService implements ICollectMarginDebtDataUseCase {

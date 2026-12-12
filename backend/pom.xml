@@ -23,6 +23,8 @@
         <spring-ai.version>2.1.0</spring-ai.version>
         <spring-modulith.version>2.2.0</spring-modulith.version>
         <archunit.version>1.5.1</archunit.version>
+        <!-- Aligné sur la version déjà apportée par tika-parser-microsoft-module -->
+        <poi.version>5.5.1</poi.version>
         <surefire.excludedGroups>live</surefire.excludedGroups>
     </properties>
 
@@ -135,6 +137,13 @@
         <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-tika-document-reader</artifactId>
+        </dependency>
+
+        <!-- Lecture du fichier xlsx de la FINRA (module macro) -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${poi.version}</version>
         </dependency>
 
         <!-- ─────────────────────────────────────────────

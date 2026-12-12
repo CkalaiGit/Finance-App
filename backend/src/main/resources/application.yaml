@@ -154,3 +154,16 @@ intelligence:
     max-sections-tokens: 80000
     delay-between-calls: 5s
   filing-ttl-days: 90
+
+# ─────────────────────────────────────────────────────────────
+# MACRO — dette sur marge (FINRA, FRED, Shiller)
+# Données gardées en mémoire uniquement : à recollecter après un redémarrage.
+# ─────────────────────────────────────────────────────────────
+margin-debt:
+  finra-url: https://www.finra.org/sites/default/files/2021-03/margin-statistics.xlsx
+  fred-base-url: https://api.stlouisfed.org
+  # Absente : les sources FRED sont en erreur dans le rapport de collecte, l'application démarre.
+  fred-api-key: ${FRED_API_KEY:}
+  shiller-url: https://datahub.io/core/s-and-p-500/r/data.csv
+  connect-timeout: 10s
+  read-timeout: 30s
