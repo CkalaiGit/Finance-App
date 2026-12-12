@@ -25,7 +25,10 @@
         <archunit.version>1.5.1</archunit.version>
         <!-- Aligné sur la version déjà apportée par tika-parser-microsoft-module -->
         <poi.version>5.5.1</poi.version>
+        <wiremock.version>3.13.2</wiremock.version>
         <surefire.excludedGroups>live</surefire.excludedGroups>
+        <!-- Vidé par le profil « live » -->
+        <failsafe.excludedGroups>live</failsafe.excludedGroups>
     </properties>
 
     <dependencies>
@@ -224,6 +227,14 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- WireMock — serveur HTTP simulé des tests d'intégration (*IntegrationTest) -->
+        <dependency>
+            <groupId>org.wiremock</groupId>
+            <artifactId>wiremock-standalone</artifactId>
+            <version>${wiremock.version}</version>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <!-- ─────────────────────────────────────────────
@@ -297,7 +308,27 @@
                         <include>**/*Tests.java</include>
                         <include>**/*IntTest.java</include>
                     </includes>
+                    <excludes>
+                        <!-- Exécutés par Failsafe -->
+                        <exclude>**/*IntegrationTest.java</exclude>
+                        <!-- Exclusion par défaut de Surefire, à répéter dès qu'on en déclare une autre -->
+                        <exclude>**/*$*</exclude>
+                    </excludes>
                     <excludedGroups>${surefire.excludedGroups}</excludedGroups>
+                </configuration>
+            </plugin>
+
+            <!-- Failsafe — tests d'intégration (./mvnw verify) ; groupe live avec -Plive seulement -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <configuration>
+                    <!--suppress UnresolvedMavenProperty -->
+                    <argLine>-javaagent:${settings.localRepository}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar</argLine>
+                    <includes>
+                        <include>**/*IntegrationTest.java</include>
+                    </includes>
+                    <excludedGroups>${failsafe.excludedGroups}</excludedGroups>
                 </configuration>
             </plugin>
 
@@ -305,6 +336,13 @@
     </build>
 
     <profiles>
+        <!-- FRED_API_KEY=... ./mvnw verify -Plive : ajoute les tests d'intégration sur données réelles -->
+        <profile>
+            <id>live</id>
+            <properties>
+                <failsafe.excludedGroups/>
+            </properties>
+        </profile>
         <profile>
             <id>live-tests</id>
             <activation>
