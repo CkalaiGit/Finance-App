@@ -18,7 +18,12 @@ Instructions pour Claude Code dans `backend/`. En cas de conflit avec la doc, le
 - **Tests** : `spring-boot-starter-test`, `spring-boot-starter-data-jpa-test`, `spring-boot-starter-webmvc-test`, `spring-security-test`, `spring-modulith-starter-test`, ArchUnit 1.3.0, H2
 - Groupe Maven `com.cairedine`, artefact `finance.app`, package racine `com.cairedine.finance.app`
 
-Commandes : `./mvnw test` pour les tests (le groupe `live` est exclu par défaut via `surefire.excludedGroups`), `./mvnw spring-boot:run` pour lancer l'application.
+Commandes :
+
+- `./mvnw test` : tests unitaires (le groupe `live` est exclu par défaut via `surefire.excludedGroups`).
+- `./mvnw verify` : ajoute les tests d'intégration `*IntegrationTest` (Failsafe), sources HTTP simulées par WireMock.
+- `FRED_API_KEY=... ./mvnw verify -Plive` : ajoute les tests d'intégration sur données réelles. Ignorés sans clé. Réponses écrites dans `target/live-snapshots/`.
+- `./mvnw spring-boot:run` : lance l'application.
 
 ## Structure (Spring Modulith + hexagonale)
 
@@ -29,6 +34,7 @@ Modules sous `src/main/java/com/cairedine/finance/app/` :
 - `watchlist/` : watchlist utilisateur, écoute l'événement de synchronisation utilisateur.
 - `intelligence/` : synthèses IA des rapports SEC. Les filings sont listés puis téléchargés depuis EDGAR (`infrastructure/sec`), synthétisés par IA, et exposés via `InsightController`. Le rafraîchissement périodique est piloté par `IngestionLauncher` : une vérification de nouveaux rapports est autorisée au plus une fois par `intelligence.ingestion.refresh-interval` (24 h par défaut ; 0 ou négatif désactive).
 - `webclient/` : client externe FMP. Le port `IMarketDataPort` est à la racine, l'implémentation est dans `internal/`.
+- `macro/` : indicateurs macroéconomiques. Un seul sous-package, `margindebt` : z-score de la dette sur marge (voir la section dédiée).
 - `shared/` : `GlobalExceptionHandler`, exceptions de base, configuration transverse.
 
 Chaque module suit la séparation `domain` (logique pure) / `application` (orchestration, services) / `infrastructure` (JPA, web, adaptateurs externes).
@@ -65,6 +71,9 @@ Chaque module suit la séparation `domain` (logique pure) / `application` (orche
 | `GET` | `/api/v1/watchlist/{ticker}/exists` | `WatchlistController` | `TickerExistsResponse` |
 | `GET` | `/api/v1/insights/{ticker}` | `InsightController` | `List<InsightResponse>` (200), pending (202). Si les insights sont prêts, la consultation peut déclencher en arrière-plan une vérification de nouveaux rapports SEC, sans retarder la réponse. |
 | `GET` | `/api/v1/insights/{ticker}/status` | `InsightController` | `IngestionStatusResponse` (200, 404) |
+| `POST` | `/api/v1/margin-debt/collect` | `MarginDebtController` | `CollectReportResponse` (200, même si une source est en erreur) |
+| `GET` | `/api/v1/margin-debt/series` | `MarginDebtController` | `MarginDebtSeriesResponse` (params `from`, `to`, `mode`, `threshold` ; 400, 409, 422) |
+| `GET` | `/api/v1/margin-debt/latest` | `MarginDebtController` | `LatestMarginDebtResponse` (params `mode`, `threshold` ; 400, 409, 422) |
 
 Les endpoints d'insights sont en lecture seule et nécessitent une authentification.
 Le statut d'ingestion inclut `inProgress`; un ticker non pris en charge retourne 404.
@@ -84,6 +93,66 @@ Toutes les routes sont authentifiées, sauf `/actuator/health`, `/actuator/info`
 | `ConstraintViolationException` | 400 | `VALIDATION_ERROR` |
 | `AccessDeniedException` | 403 | `ACCESS_DENIED` |
 | `AuthenticationException` | 401 | `UNAUTHENTICATED` |
+| `InvalidQueryParameterException` | 400 | `INVALID_QUERY_PARAMETER` |
+| `DataNotCollectedException` | 409 | `DATA_NOT_COLLECTED` |
+| `InsufficientHistoryException` | 422 | `INSUFFICIENT_HISTORY` |
+| `ZeroStandardDeviationException` | 422 | `ZERO_STANDARD_DEVIATION` |
+
+## Dette sur marge (`macro/margindebt`)
+
+### Architecture
+
+Hexagonale stricte, vérifiée par `MarginDebtArchitectureTest` :
+
+- `domain` (`model`, `service`, `port/in`, `port/out`) : Java pur. `MarginDebtCalculator` et `CpiGapFiller` sont sans état.
+- `application` : `CollectMarginDebtDataService` et `GetMarginDebtSeriesService` implémentent les ports in et n'utilisent que les ports out.
+- `infrastructure` : `web` ne parle qu'aux ports in ; `finra`, `fred`, `shiller` et `store` n'implémentent que les ports out ; `http` porte le téléchargement borné et la traduction des erreurs.
+
+### Calcul
+
+- Réel : `ratio(t) = (D(t) − D(t−12) × CPI(t)/CPI(t−12)) / M(t)`. Nominal : sans le facteur CPI.
+- D : dette FINRA en Md$. M : S&P 500. CPI : CPIAUCSL.
+- `z = (ratio − moyenne) / écart-type échantillon (n−1)`, sur tout l'historique calculable (24 points au minimum).
+- Statuts : z ≥ 2 `TRES_OPTIMISTE`, ≥ 1 `OPTIMISTE`, > −1 `NEUTRE`, > −2 `PESSIMISTE`, sinon `TRES_PESSIMISTE`.
+- `dcaPaused = z > threshold` (strict ; défaut 0.65 ; accepté dans [−10, 10]).
+- Les arrondis sont faits uniquement dans `MarginDebtWebMapper`. `status` et `dcaPaused` viennent du z non arrondi : un point affiché à `0.65` peut donc avoir `dcaPaused = true`.
+
+### Contrat JSON
+
+`GET /series` renvoie un objet à la racine, points triés par mois croissant. `from` et `to` (`AAAA-MM`, inclus) filtrent les points, pas les statistiques. `mode` vaut `real` (défaut) ou `nominal`.
+
+```json
+{
+  "mode": "real", "threshold": 0.65,
+  "statistics": { "mean": 0.0076, "stdDev": 0.048, "count": 347 },
+  "points": [ { "month": "2026-10", "debtBillions": 1448.4, "marketIndex": 7580.07, "cpi": 337.476, "cpiEstimated": true,
+                "ratioPct": 2.88, "zScore": 0.44, "status": "NEUTRE", "statusLabel": "Neutre", "dcaPaused": false } ],
+  "sources": { "debt": "FINRA", "market": "S&P 500 (Shiller avant 2016-12, FRED ensuite)", "cpi": "FRED CPIAUCSL" },
+  "collectedAt": "2026-12-12T15:00:00Z"
+}
+```
+
+`GET /latest` renvoie `month`, `zScore`, `status`, `statusLabel`, `dcaPaused`, `threshold`, `mode`, `cpiEstimated`.
+
+`POST /collect` renvoie `collectedAt` et `sources[]` (`name`, `status` `OK`/`ERROR`, `months`, `firstMonth`, `lastMonth`, `error`). En erreur, `months` vaut 0 et les mois sont `null`, même si les données précédentes sont conservées.
+
+### Règles de données
+
+- **FINRA** : xlsx margin-statistics, en M$ (convertis en Md$), en-tête cherché dans les 40 premières lignes, 20 Mo au maximum.
+- **FRED** : `SP500` (dernier cours du mois ; le mois en cours est écarté) et `CPIAUCSL`. La clé est dans l'URL : toute erreur passe par `SourceHttp`, qui ne reprend ni URL, ni corps, ni cause. Ne pas contourner ce passage.
+- **Shiller** (datahub.io) : utilisé seulement avant 2016-12, car FRED ne donne que 10 ans de `SP500`. Ne jamais utiliser `WILL5000PRFC` (retiré de FRED en 2024).
+- **CPI interpolé** : un mois manquant entre deux mois publiés (octobre 2025) vaut `sqrt(CPI(t−1) × CPI(t+1))`. En mode réel, les points qui l'utilisent en t ou en t−12 ont `cpiEstimated = true`.
+- **Stockage en mémoire uniquement** (`InMemoryMarginDebtDataStore`) : les conditions de FRED interdisent de conserver ses données en base. Ne pas ajouter d'entité JPA. Il faut recollecter après un redémarrage.
+- Une source en échec garde ses données précédentes. `collectedAt` est la date de la dernière collecte où au moins une source a abouti.
+
+### Limites
+
+- **Fenêtre glissante de FRED** : `SP500` ne couvre que les 10 dernières années, alors que la bascule Shiller → FRED est fixée à 2016-12. À partir de janvier 2027, décembre 2016 n'aura plus de source et disparaîtra de la série, puis un mois de plus chaque mois. Il faudra avancer `MarginDebtCalculator.FRED_MARKET_START`.
+- Le S&P 500 représente environ 80 % du marché US.
+- Rupture de source en 2016-12 : Shiller publie la moyenne des cours du mois, FRED donne le dernier cours.
+- z est calculé sur tout l'historique : les valeurs passées dépendent de données futures et changent à chaque nouveau mois. Ne pas s'en servir tel quel pour un backtest.
+- `POST /collect` n'a pas de protection propre : tout utilisateur authentifié peut la lancer, sans limite de fréquence.
+- `MarginDebtLiveIntegrationTest` échoue sur deux repères du cahier des charges, à réviser : z(2026-06) attendu 1,36 (calcul indépendant : 1,12) et minimum attendu en 2009-03 (réel : 2009-02).
 
 ## Métriques financières (`financialanalysis`)
 
@@ -107,7 +176,8 @@ Toutes les routes sont authentifiées, sauf `/actuator/health`, `/actuator/info`
 
 - `application.yaml` (local) : backend sur le port 8081, PostgreSQL sur `localhost:5434`, base `financeapp`. Pool Hikari à 20 connexions.
 - `application-docker.yaml` (profil `docker`) : base `app-db:5432`. JWKS via `http://keycloak:8080`. `FMP_API_KEY` et `GEMINI_API_KEY` sont obligatoires, sans valeur par défaut.
-- Clés : `FMP_API_KEY` (client FMP), `GEMINI_API_KEY` (Spring AI, modèle `gemini-2.0-flash`).
+- Module `macro` : `margin-debt.*` (`finra-url`, `fred-base-url`, `fred-api-key`, `shiller-url`, `connect-timeout`, `read-timeout`).
+- Clés : `FRED_API_KEY` (facultative : sans elle, les sources FRED sont en erreur dans le rapport de collecte), `FMP_API_KEY` (client FMP), `GEMINI_API_KEY` (Spring AI, modèle `gemini-2.0-flash`).
 - Module `intelligence` : chunking SEC EDGAR (taille 512, overlap 64), user-agent et TTL des filings (90 jours) dans `application.yaml`.
 
 ## Points à corriger ou à clarifier
