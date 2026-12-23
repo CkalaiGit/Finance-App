@@ -163,7 +163,8 @@ margin-debt:
   finra-url: https://www.finra.org/sites/default/files/2021-03/margin-statistics.xlsx
   fred-base-url: https://api.stlouisfed.org
   # Absente : les sources FRED sont en erreur dans le rapport de collecte, l'application démarre.
-  fred-api-key: ${FRED_API_KEY:}
+  #fred-api-key: ${FRED_API_KEY:}
+  fred-api-key: fbd1933ccb5ba64009ed69b336fb64e3
   shiller-url: https://datahub.io/core/s-and-p-500/r/data.csv
   connect-timeout: 10s
   read-timeout: 30s

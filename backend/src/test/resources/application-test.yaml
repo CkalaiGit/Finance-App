@@ -44,3 +44,5 @@ intelligence:
     base-url: https://data.sec.gov
     www-url: https://www.sec.gov
     user-agent: cairedine.finance test@cairedine.com
+
+  fred-api-key: fbd1933ccb5ba64009ed69b336fb64e3

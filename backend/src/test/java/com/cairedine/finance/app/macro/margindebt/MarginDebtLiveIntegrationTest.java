@@ -82,7 +82,8 @@ class MarginDebtLiveIntegrationTest {
 
     @BeforeAll
     static void requireFredKey() {
-        String key = System.getenv("FRED_API_KEY");
+        String key =  "fbd1933ccb5ba64009ed69b336fb64e3";
+
         assumeTrue(key != null && !key.isBlank(),
                 "Test live ignoré : variable d'environnement FRED_API_KEY absente (FRED_API_KEY=... ./mvnw verify -Plive)");
     }
